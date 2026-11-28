@@ -29,7 +29,7 @@ end
 The examples below use these aliases:
 
 ```elixir
-alias CooklangParser.{Comment, Ingredient, Recipe, Section, Step}
+alias CooklangParser.{Comment, Ingredient, Range, Recipe, Section, Step}
 ```
 
 ```elixir
@@ -46,6 +46,27 @@ CooklangParser.parse("Add @salt and @ground black pepper{1/2%tsp}.")
              " and ",
              %Ingredient{name: "ground black pepper", quantity: 0.5, unit: "tsp"},
              "."
+           ]
+         }
+       ]
+     }
+   ]
+ }}
+```
+
+Extensions are enabled with the `:extensions` option. With `:range_values`, a quantity
+written as a range, such as `{2-3}`, is returned as a `Range` struct instead of text:
+
+```elixir
+CooklangParser.parse("@garlic{2-3%cloves}", extensions: [:range_values])
+{:ok,
+ %Recipe{
+   sections: [
+     %Section{
+       content: [
+         %Step{
+           fragments: [
+             %Ingredient{name: "garlic", quantity: %Range{start: 2, end: 3}, unit: "cloves"}
            ]
          }
        ]
