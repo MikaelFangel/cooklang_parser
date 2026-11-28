@@ -54,11 +54,10 @@ CooklangParser.parse("Add @salt and @ground black pepper{1/2%tsp}.")
  }}
 ```
 
-Extensions are enabled with the `:extensions` option. With `:range_values`, a quantity
-written as a range, such as `{2-3}`, is returned as a `Range` struct instead of text:
+A quantity written as a range, such as `{2-3}`, is returned as a `Range` struct:
 
 ```elixir
-CooklangParser.parse("@garlic{2-3%cloves}", extensions: [:range_values])
+CooklangParser.parse("@garlic{2-3%cloves}")
 {:ok,
  %Recipe{
    sections: [
