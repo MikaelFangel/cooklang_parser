@@ -22,12 +22,7 @@ defmodule CooklangParser do
   """
   @type quantity :: integer() | float() | CooklangParser.Range.t() | String.t()
 
-  @typedoc """
-  An extension to the Cooklang syntax, enabled with the `:extensions` option of `parse/2`.
-  """
-  @type extension :: :range_values
-
-  @extensions [:range_values]
+  @extensions []
 
   whitespace = ascii_string([?\s, ?\t], min: 1)
   newline = choice([string("\r\n"), string("\n")])
@@ -313,8 +308,7 @@ defmodule CooklangParser do
          ]
        }}
 
-      iex> {:ok, recipe} =
-      ...>   CooklangParser.parse("Add @garlic{2-3%cloves}.", extensions: [:range_values])
+      iex> {:ok, recipe} = CooklangParser.parse("Add @garlic{2-3%cloves}.")
       iex> [%CooklangParser.Section{content: [step]}] = recipe.sections
       iex> step.fragments
       [
@@ -363,12 +357,8 @@ defmodule CooklangParser do
 
     * `:comments` - when `true`, keeps comments as `CooklangParser.Comment` structs.
       Defaults to `false`.
-    * `:extensions` - a list of extensions to enable. Defaults to `[]`.
-
-  ## Extensions
-
-    * `:range_values` - parses quantities such as `{2-3}` as a `CooklangParser.Range`.
-      Without it they are kept as text.
+    * `:extensions` - a list of extensions to enable.
+      Defaults to `[]`.
   """
   @spec parse(String.t(), keyword()) :: {:ok, Recipe.t()} | {:error, String.t()}
   def parse(source, opts \\ []) do
@@ -457,15 +447,10 @@ defmodule CooklangParser do
   end
 
   defp build_quantity(rest, [text], context, _line, _offset) do
-    parsers =
-      if :range_values in context.extensions,
-        do: [&range_value/1, &number_value/1],
-        else: [&number_value/1]
-
     text = String.trim(text)
 
     quantity =
-      Enum.find_value(parsers, text, fn parser ->
+      Enum.find_value([&range_value/1, &number_value/1], text, fn parser ->
         case parser.(text) do
           {:ok, [value], "", _context, _line, _offset} -> value
           {:error, _reason, _rest, _context, _line, _offset} -> nil

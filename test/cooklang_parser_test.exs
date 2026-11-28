@@ -55,20 +55,15 @@ defmodule CooklangParserTest do
       end
     end
 
-    test "keeps a range as text when the extension is not enabled" do
-      assert quantity("@eggs{2-3}", []) == "2-3"
-      assert quantity("~{25-30%minutes}", []) == "25-30"
-    end
-
     test "raises on an unknown extension" do
-      assert_raise ArgumentError, "unknown extensions: [:ranges]", fn ->
-        CooklangParser.parse("@eggs{2-3}", extensions: [:ranges])
+      assert_raise ArgumentError, "unknown extensions: [:range_values]", fn ->
+        CooklangParser.parse("@eggs{2-3}", extensions: [:range_values])
       end
     end
 
     test "raises on an unknown option" do
       assert_raise ArgumentError, ~r/unknown keys \[:extension\]/, fn ->
-        CooklangParser.parse("@eggs{2-3}", extension: [:range_values])
+        CooklangParser.parse("@eggs{2-3}", extension: [])
       end
     end
 
@@ -78,16 +73,15 @@ defmodule CooklangParserTest do
     end
   end
 
-  defp quantity(source, opts \\ [extensions: [:range_values]]) do
+  defp quantity(source) do
     {:ok, %Recipe{sections: [%Section{content: [%Step{fragments: [fragment]}]}]}} =
-      CooklangParser.parse(source, opts)
+      CooklangParser.parse(source)
 
     fragment.quantity
   end
 
   defp parse(source) do
-    {:ok, %Recipe{metadata: metadata, sections: sections}} =
-      CooklangParser.parse(source, extensions: [:range_values])
+    {:ok, %Recipe{metadata: metadata, sections: sections}} = CooklangParser.parse(source)
 
     steps =
       for %Section{content: content} <- sections,
