@@ -18,9 +18,16 @@ defmodule CooklangParser do
   @typedoc """
   The amount of something without a unit.
 
-  `String.t()` is used for anything that cannot be parsed as either int or float.
+  `String.t()` is used for anything that cannot be parsed as a number or a range.
   """
-  @type quantity :: integer() | float() | String.t()
+  @type quantity :: integer() | float() | CooklangParser.Range.t() | String.t()
+
+  @typedoc """
+  An extension to the Cooklang syntax, enabled with the `:extensions` option of `parse/2`.
+  """
+  @type extension :: :range_values
+
+  @extensions [:range_values]
 
   whitespace = ascii_string([?\s, ?\t], min: 1)
   newline = choice([string("\r\n"), string("\n")])
@@ -36,8 +43,7 @@ defmodule CooklangParser do
 
   float =
     sign
-    |> concat(digits)
-    |> string(".")
+    |> choice([digits |> string("."), string(".") |> replace("0.")])
     |> concat(digits)
     |> reduce({Enum, :join, []})
     |> map({String, :to_float, []})
@@ -51,6 +57,19 @@ defmodule CooklangParser do
     |> post_traverse({:build_fraction, []})
 
   number = choice([fraction, float, int])
+
+  range_end = lookahead_not(ascii_char([?+, ?-])) |> concat(number)
+
+  range =
+    range_end
+    |> ignore(optional(whitespace))
+    |> ignore(choice([string("-"), string("–"), string("—")]))
+    |> ignore(optional(whitespace))
+    |> concat(range_end)
+    |> reduce({:build_range, []})
+
+  defparsecp(:number_value, number |> eos())
+  defparsecp(:range_value, range |> eos())
 
   metadata =
     ignore(string("---") |> optional(whitespace) |> concat(newline))
@@ -114,12 +133,8 @@ defmodule CooklangParser do
   defcombinatorp(
     :quantity,
     ignore(optional(whitespace))
-    |> choice([
-      number
-      |> ignore(optional(whitespace))
-      |> lookahead(choice([string("%"), string("}")])),
-      utf8_string([not: ?%, not: ?}, not: ?\r, not: ?\n], min: 1) |> map({String, :trim, []})
-    ])
+    |> utf8_string([not: ?%, not: ?}, not: ?\r, not: ?\n], min: 1)
+    |> post_traverse({:build_quantity, []})
     |> unwrap_and_tag(:quantity)
   )
 
@@ -299,6 +314,20 @@ defmodule CooklangParser do
        }}
 
       iex> {:ok, recipe} =
+      ...>   CooklangParser.parse("Add @garlic{2-3%cloves}.", extensions: [:range_values])
+      iex> [%CooklangParser.Section{content: [step]}] = recipe.sections
+      iex> step.fragments
+      [
+        "Add ",
+        %CooklangParser.Ingredient{
+          name: "garlic",
+          quantity: %CooklangParser.Range{start: 2, end: 3},
+          unit: "cloves"
+        },
+        "."
+      ]
+
+      iex> {:ok, recipe} =
       ...>   CooklangParser.parse("Fry the @onion{1}(diced) in a #pan{} for ~{5%minutes}.")
       iex> [%CooklangParser.Section{content: [step]}] = recipe.sections
       iex> step.fragments
@@ -334,9 +363,22 @@ defmodule CooklangParser do
 
     * `:comments` - when `true`, keeps comments as `CooklangParser.Comment` structs.
       Defaults to `false`.
+    * `:extensions` - a list of extensions to enable. Defaults to `[]`.
+
+  ## Extensions
+
+    * `:range_values` - parses quantities such as `{2-3}` as a `CooklangParser.Range`.
+      Without it they are kept as text.
   """
   @spec parse(String.t(), keyword()) :: {:ok, Recipe.t()} | {:error, String.t()}
   def parse(source, opts \\ []) do
+    opts = Keyword.validate!(opts, comments: false, extensions: [])
+
+    case opts[:extensions] -- @extensions do
+      [] -> :ok
+      unknown -> raise ArgumentError, "unknown extensions: #{inspect(unknown)}"
+    end
+
     case recipe(source, context: opts) do
       {:ok, [recipe], "", _context, _line, _offset} ->
         {:ok, recipe}
@@ -413,6 +455,27 @@ defmodule CooklangParser do
         ingredient
     end
   end
+
+  defp build_quantity(rest, [text], context, _line, _offset) do
+    parsers =
+      if :range_values in context.extensions,
+        do: [&range_value/1, &number_value/1],
+        else: [&number_value/1]
+
+    text = String.trim(text)
+
+    quantity =
+      Enum.find_value(parsers, text, fn parser ->
+        case parser.(text) do
+          {:ok, [value], "", _context, _line, _offset} -> value
+          {:error, _reason, _rest, _context, _line, _offset} -> nil
+        end
+      end)
+
+    {rest, [quantity], context}
+  end
+
+  defp build_range([first, last]), do: %CooklangParser.Range{start: first, end: last}
 
   defp build_fraction(rest, [denominator, numerator], context, _line, _offset),
     do: {rest, [numerator / denominator], context}
