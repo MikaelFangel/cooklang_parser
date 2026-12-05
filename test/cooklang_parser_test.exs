@@ -36,6 +36,34 @@ defmodule CooklangParserTest do
     end
   end
 
+  describe "scaling locks" do
+    test "strips the equals prefix and marks a numeric quantity as locked" do
+      assert ingredient("@salt{=1%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: 1,
+               unit: "tsp",
+               scaling_locked: true
+             }
+    end
+
+    test "supports locked ranges" do
+      assert ingredient("@salt{=1-2%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: %Range{start: 1, end: 2},
+               unit: "tsp",
+               scaling_locked: true
+             }
+    end
+
+    test "leaves ordinary ingredients unlocked" do
+      assert ingredient("@salt{1%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: 1,
+               unit: "tsp"
+             }
+    end
+  end
+
   describe "ranges" do
     test "accepts an em dash as the separator" do
       assert quantity("@eggs{2—3}") == %Range{start: 2, end: 3}
@@ -73,11 +101,13 @@ defmodule CooklangParserTest do
     end
   end
 
-  defp quantity(source) do
+  defp quantity(source), do: ingredient(source).quantity
+
+  defp ingredient(source) do
     {:ok, %Recipe{sections: [%Section{content: [%Step{fragments: [fragment]}]}]}} =
       CooklangParser.parse(source)
 
-    fragment.quantity
+    fragment
   end
 
   defp parse(source) do
@@ -124,6 +154,10 @@ defmodule CooklangParserTest do
   defp with_defaults(%{"type" => type} = item) do
     item = Map.merge(Map.get(@defaults, type, %{}), item)
 
-    if item["optional"] == false, do: Map.delete(item, "optional"), else: item
+    item = if item["optional"] == false, do: Map.delete(item, "optional"), else: item
+
+    if item["scaling_locked"] == false,
+      do: Map.delete(item, "scaling_locked"),
+      else: item
   end
 end
