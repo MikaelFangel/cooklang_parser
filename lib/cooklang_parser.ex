@@ -144,6 +144,19 @@ defmodule CooklangParser do
     |> optional(parsec(:quantity) |> optional(ignore(string("%")) |> optional(unit)))
     |> ignore(optional(whitespace) |> string("}"))
 
+  ingredient_amount =
+    ignore(string("{"))
+    |> optional(
+      optional(
+        optional(whitespace)
+        |> ignore(string("="))
+        |> replace({:scaling_locked, true})
+      )
+      |> concat(parsec(:quantity))
+      |> optional(ignore(string("%")) |> optional(unit))
+    )
+    |> ignore(optional(whitespace) |> string("}"))
+
   duration =
     ignore(string("{"))
     |> concat(parsec(:quantity))
@@ -181,8 +194,8 @@ defmodule CooklangParser do
     ignore(string("@"))
     |> optional(optional_marker)
     |> choice([
-      parsec(:multi_word_name) |> concat(amount),
-      parsec(:single_word_name) |> optional(amount)
+      parsec(:multi_word_name) |> concat(ingredient_amount),
+      parsec(:single_word_name) |> optional(ingredient_amount)
     ])
     |> optional(preparation)
     |> reduce({:build_ingredient, []})
