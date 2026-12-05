@@ -36,6 +36,61 @@ defmodule CooklangParserTest do
     end
   end
 
+  describe "scaling locks" do
+    test "strips the equals prefix and marks a numeric quantity as locked" do
+      assert ingredient("@salt{=1%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: 1,
+               unit: "tsp",
+               scaling_locked: true
+             }
+    end
+
+    test "supports locked ranges" do
+      assert ingredient("@salt{=1-2%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: %Range{start: 1, end: 2},
+               unit: "tsp",
+               scaling_locked: true
+             }
+    end
+
+    test "locks an ingredient without a quantity" do
+      assert ingredient("@salt{=}") == %Ingredient{name: "salt", scaling_locked: true}
+      assert ingredient("@salt{ = }") == %Ingredient{name: "salt", scaling_locked: true}
+    end
+
+    test "locks a multi-word ingredient without a quantity" do
+      assert ingredient("@sea salt{=}") == %Ingredient{name: "sea salt", scaling_locked: true}
+    end
+
+    test "supports locked text quantities" do
+      assert ingredient("@salt{=a pinch}") == %Ingredient{
+               name: "salt",
+               quantity: "a pinch",
+               scaling_locked: true
+             }
+    end
+
+    test "drops the lock on cookware" do
+      assert fragment("#pan{=1}") == %Cookware{name: "pan", quantity: 1}
+      assert fragment("#pan{=}") == %Cookware{name: "pan"}
+    end
+
+    test "drops the lock on timers" do
+      assert fragment("~{=5%min}") == %Timer{quantity: 5, unit: "min"}
+      assert fragment("~eggs{=5%min}") == %Timer{name: "eggs", quantity: 5, unit: "min"}
+    end
+
+    test "leaves ordinary ingredients unlocked" do
+      assert ingredient("@salt{1%tsp}") == %Ingredient{
+               name: "salt",
+               quantity: 1,
+               unit: "tsp"
+             }
+    end
+  end
+
   describe "ranges" do
     test "accepts an em dash as the separator" do
       assert quantity("@eggs{2—3}") == %Range{start: 2, end: 3}
@@ -73,11 +128,15 @@ defmodule CooklangParserTest do
     end
   end
 
-  defp quantity(source) do
+  defp quantity(source), do: ingredient(source).quantity
+
+  defp ingredient(source), do: fragment(source)
+
+  defp fragment(source) do
     {:ok, %Recipe{sections: [%Section{content: [%Step{fragments: [fragment]}]}]}} =
       CooklangParser.parse(source)
 
-    fragment.quantity
+    fragment
   end
 
   defp parse(source) do
@@ -124,6 +183,10 @@ defmodule CooklangParserTest do
   defp with_defaults(%{"type" => type} = item) do
     item = Map.merge(Map.get(@defaults, type, %{}), item)
 
-    if item["optional"] == false, do: Map.delete(item, "optional"), else: item
+    item = if item["optional"] == false, do: Map.delete(item, "optional"), else: item
+
+    if item["scaling_locked"] == false,
+      do: Map.delete(item, "scaling_locked"),
+      else: item
   end
 end

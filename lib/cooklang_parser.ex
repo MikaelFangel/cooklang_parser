@@ -10,6 +10,12 @@ defmodule CooklangParser do
       syntax. `key     :value` is an error.
     - Leading zeros in numbers are ignored, as in maths. `{01/2}` is
       parsed as `0.5` rather than kept as the text `"01/2"`.
+    - A lone `=` locks the scaling of an ingredient without a quantity.
+      `@salt{=}` is parsed as `salt` with `scaling_locked: true` and no
+      quantity, where the spec requires a quantity after the `=`.
+    - The scaling lock is only recorded on ingredients. The `=` is accepted
+      and dropped for cookware and timers, so `#pan{=1}` has the quantity `1`
+      and `~{=5%min}` the quantity `5`.
   """
   import NimbleParsec
 
@@ -139,13 +145,20 @@ defmodule CooklangParser do
     |> map({String, :trim, []})
     |> unwrap_and_tag(:unit)
 
+  scaling_lock =
+    optional(whitespace)
+    |> string("=")
+    |> replace({:scaling_locked, true})
+
   amount =
     ignore(string("{"))
+    |> optional(scaling_lock)
     |> optional(parsec(:quantity) |> optional(ignore(string("%")) |> optional(unit)))
     |> ignore(optional(whitespace) |> string("}"))
 
   duration =
     ignore(string("{"))
+    |> optional(scaling_lock)
     |> concat(parsec(:quantity))
     |> optional(ignore(string("%")) |> optional(unit))
     |> ignore(optional(whitespace) |> string("}"))
@@ -194,7 +207,7 @@ defmodule CooklangParser do
       parsec(:multi_word_name) |> concat(amount),
       parsec(:single_word_name) |> optional(amount)
     ])
-    |> reduce({:build_struct, [Cookware]})
+    |> reduce({:build_unlocked, [Cookware]})
 
   timer =
     ignore(string("~"))
@@ -203,7 +216,7 @@ defmodule CooklangParser do
       parsec(:single_word_name) |> optional(duration),
       duration
     ])
-    |> reduce({:build_struct, [Timer]})
+    |> reduce({:build_unlocked, [Timer]})
 
   line_break =
     string("\\")
@@ -432,6 +445,10 @@ defmodule CooklangParser do
   defp close_section(section), do: %{section | content: Enum.reverse(section.content)}
 
   defp build_struct(fields, module), do: struct!(module, fields)
+
+  # The scaling lock is only recorded on ingredients
+  defp build_unlocked(fields, module),
+    do: fields |> Keyword.delete(:scaling_locked) |> build_struct(module)
 
   defp build_ingredient(fields) do
     ingredient = struct!(Ingredient, fields)
